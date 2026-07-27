@@ -252,6 +252,11 @@
              <string>GeoJSON (vector)</string>
             </property>
            </item>
+           <item>
+            <property name="text">
+             <string>GeoTIFF + QGIS style (zip)</string>
+            </property>
+           </item>
           </widget>
          </item>
         </layout>

@@ -1,3 +1,7 @@
+import os
+import tempfile
+import zipfile
+
 from qgis.PyQt.QtWidgets import QDialog, QAction
 from qgis.PyQt.QtCore import QSettings
 from qgis.core import (
@@ -268,7 +272,7 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         if fmt_index == 0:
             iface.messageBar().pushWarning("k.lab Client", "Please select an export format.")
             return
-        export_format = ("raster", "vector")[fmt_index - 1]
+        export_format = ("raster", "vector", "raster_styled")[fmt_index - 1]
 
         if self.useMapViewCheckbox.isChecked():
             self._refresh_extent_from_map()
@@ -330,7 +334,18 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         year = self.yearSpinBox.value()
         layer_name = f"{observable} ({year})"
 
-        if layer_type == "raster":
+        style_path = None
+        if layer_type == "raster_styled":
+            file_path, style_path = self._extract_styled_raster(file_path)
+            if file_path is None:
+                self.statusLabel.setText("Layer invalid — see log")
+                self.logTextEdit.appendPlainText("ERROR: no GeoTIFF found in exported zip")
+                iface.messageBar().pushWarning(
+                    "k.lab Client", "Exported zip did not contain a GeoTIFF raster"
+                )
+                return
+            layer = QgsRasterLayer(file_path, layer_name)
+        elif layer_type == "raster":
             layer = QgsRasterLayer(file_path, layer_name)
         else:
             layer = QgsVectorLayer(file_path, layer_name, "ogr")
@@ -343,10 +358,53 @@ class KlabClientDialog(QDialog, Ui_Dialog):
             )
             return
 
+        if style_path:
+            result = layer.loadNamedStyle(style_path)
+            if isinstance(result, tuple):
+                _, style_ok = result
+            else:
+                style_ok = result
+            if style_ok:
+                layer.triggerRepaint()
+                self.logTextEdit.appendPlainText(f"Applied style: {style_path}")
+            else:
+                self.logTextEdit.appendPlainText(f"WARNING: could not apply style {style_path}")
+
         QgsProject.instance().addMapLayer(layer)
         self.statusLabel.setText(f"Loaded: {layer_name}")
         self.logTextEdit.appendPlainText(f"Layer added to project: {layer_name}")
         iface.messageBar().pushSuccess("k.lab Client", f"Loaded: {layer_name}")
+
+    def _extract_styled_raster(self, zip_path):
+        """Unzip a GeoTIFF+.qml export; returns (raster_path, style_path)."""
+        extract_dir = tempfile.mkdtemp(prefix="klab_styled_")
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(extract_dir)
+        except Exception as exc:
+            self.logTextEdit.appendPlainText(f"ERROR: could not unzip export: {exc}")
+            return None, None
+        finally:
+            self._remove_quiet(zip_path)
+
+        raster_path = None
+        style_path = None
+        for root, _dirs, files in os.walk(extract_dir):
+            for name in files:
+                lower = name.lower()
+                full = os.path.join(root, name)
+                if lower.endswith((".tif", ".tiff")):
+                    raster_path = full
+                elif lower.endswith(".qml"):
+                    style_path = full
+        return raster_path, style_path
+
+    @staticmethod
+    def _remove_quiet(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
     def _on_observation_error(self, message):
         self._set_running(False)

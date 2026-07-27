@@ -92,7 +92,7 @@ class KlabObservationWorker(QThread):
         self._polygon_wkt = polygon_wkt
         self._resolution = resolution
         self._year = year
-        self._export_format = export_format  # "auto" | "raster" | "vector"
+        self._export_format = export_format  # "auto" | "raster" | "vector" | "raster_styled"
         self._cancelled = False
         self._loop = None
 
@@ -168,6 +168,23 @@ class KlabObservationWorker(QThread):
                 self.observationError.emit(
                     "Observation is empty — the engine could not resolve the observable"
                 )
+                return
+
+            if self._export_format == "raster_styled":
+                self.log.emit("Exporting as GeoTIFF + QGIS style (zip)…")
+                zf = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+                zf.close()
+                try:
+                    ok = observation.exportToFile(Export.DATA, ExportFormat.GEOTIFF_RASTER, zf.name)
+                except Exception as exc:
+                    self.log.emit(f"Styled raster export raised: {exc}")
+                    ok = False
+                if ok:
+                    self.log.emit(f"Styled raster saved: {zf.name}")
+                    self.observationFinished.emit(zf.name, "raster_styled")
+                else:
+                    _remove(zf.name)
+                    self.observationError.emit("GeoTIFF + style export failed for this observation")
                 return
 
             if self._export_format in ("auto", "raster"):
