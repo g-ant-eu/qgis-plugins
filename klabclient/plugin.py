@@ -2,8 +2,8 @@ import os
 import tempfile
 import zipfile
 
-from qgis.PyQt.QtWidgets import QDialog, QAction
-from qgis.PyQt.QtCore import QSettings
+from qgis.PyQt.QtWidgets import QDialog, QAction, QListWidgetItem
+from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.core import (
     QgsProject,
     QgsRasterLayer,
@@ -14,8 +14,15 @@ from qgis.core import (
 from qgis.utils import iface
 
 from .klabclient_dialog import Ui_Dialog
-from .klab_worker import KlabConnectionWorker, KlabInstallWorker, KlabObservationWorker
+from .klab_worker import (
+    KlabConnectionWorker,
+    KlabInstallWorker,
+    KlabObservationWorker,
+    KlabSearchWorker,
+)
 from .ui import IconKlabClient
+
+MIN_KLAB_VERSION = (0, 3, 2)
 
 
 class KlabClientPlugin:
@@ -50,6 +57,9 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         self._obs_worker = None
         self._conn_worker = None
         self._install_worker = None
+        self._search_worker = None
+        self._knowledge_search = None
+        self._search_klab = None
 
         self.setupUi(self)
         self.setWindowTitle("k.lab Client")
@@ -59,6 +69,7 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         self._load_settings()
         self._connect_signals()
         self._update_extent_ui()
+        self._update_resolution_ui()
         self._check_klab()
         self._set_running(False)
 
@@ -67,17 +78,42 @@ class KlabClientDialog(QDialog, Ui_Dialog):
     # ------------------------------------------------------------------ #
 
     @staticmethod
-    def _klab_available():
+    def _klab_status():
+        """Returns "missing", "outdated" (installed but < MIN_KLAB_VERSION), or "ok"."""
         try:
             import klab  # noqa: F401
-            return True
         except ImportError:
-            return False
+            return "missing"
+        try:
+            from importlib.metadata import version
+            installed = version("klab-client-py")
+        except Exception:
+            return "ok"  # metadata unavailable (e.g. dev checkout) — don't block usage
+        try:
+            parts = tuple(int("".join(ch for ch in chunk if ch.isdigit()) or "0")
+                          for chunk in installed.split(".")[:3])
+        except ValueError:
+            return "ok"
+        parts = parts + (0,) * (3 - len(parts))
+        return "ok" if parts >= MIN_KLAB_VERSION else "outdated"
+
+    @classmethod
+    def _klab_available(cls):
+        return cls._klab_status() == "ok"
 
     def _check_klab(self):
-        available = self._klab_available()
+        status = self._klab_status()
+        available = status == "ok"
         self.installBanner.setVisible(not available)
+        if status == "outdated":
+            min_version = ".".join(map(str, MIN_KLAB_VERSION))
+            self.installStatusLabel.setText(
+                f"klab-client-py is outdated — version >= {min_version} is required."
+            )
+        else:
+            self.installStatusLabel.setText("klab-client-py is not installed.")
         self.submitButton.setEnabled(available)
+        self.searchButton.setEnabled(available)
 
     def _on_install(self):
         self.installButton.setEnabled(False)
@@ -88,12 +124,11 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         self._install_worker.start()
 
     def _on_install_result(self, success, message):
+        self.installButton.setEnabled(True)
         if success:
-            self.installBanner.setVisible(False)
-            self.submitButton.setEnabled(True)
+            self._check_klab()
             iface.messageBar().pushSuccess("k.lab Client", message)
         else:
-            self.installButton.setEnabled(True)
             self.installStatusLabel.setText(f"Install failed: {message}")
             iface.messageBar().pushCritical("k.lab Client", f"Install failed: {message}")
 
@@ -130,11 +165,27 @@ class KlabClientDialog(QDialog, Ui_Dialog):
     def _connect_signals(self):
         self.installButton.clicked.connect(self._on_install)
         self.useMapViewCheckbox.toggled.connect(self._update_extent_ui)
+        self.exportFormatCombo.currentIndexChanged.connect(self._update_resolution_ui)
         self.refreshExtentButton.clicked.connect(self._refresh_extent_from_map)
         self.submitButton.clicked.connect(self._on_submit)
         self.stopButton.clicked.connect(self._on_stop)
         self.testConnectionButton.clicked.connect(self._on_test_connection)
         self.saveSettingsButton.clicked.connect(self._on_save_connection_settings)
+        self.searchButton.clicked.connect(self._on_search)
+        self.searchQueryEdit.returnPressed.connect(self._on_search)
+        self.searchResultsList.itemDoubleClicked.connect(self._on_accept_match)
+        self.undoMatchButton.clicked.connect(self._on_undo_match)
+        self.resetSearchButton.clicked.connect(self._on_reset_search)
+        self.useAsObservableButton.clicked.connect(self._on_use_as_observable)
+
+    # ------------------------------------------------------------------ #
+    # Export format helpers                                               #
+    # ------------------------------------------------------------------ #
+
+    def _update_resolution_ui(self):
+        is_vector = self.exportFormatCombo.currentIndex() == 2  # "GeoJSON (vector)"
+        self.resolutionLabel.setVisible(not is_vector)
+        self.resolutionWidget.setVisible(not is_vector)
 
     # ------------------------------------------------------------------ #
     # Extent helpers                                                       #
@@ -413,6 +464,118 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         iface.messageBar().pushCritical("k.lab Client", message)
 
     # ------------------------------------------------------------------ #
+    # Knowledge Search tab                                                 #
+    # ------------------------------------------------------------------ #
+
+    def _on_search(self):
+        if not self._klab_available():
+            iface.messageBar().pushWarning(
+                "k.lab Client", "klab-client-py >= 0.3.2 is required for knowledge search."
+            )
+            return
+        text = self.searchQueryEdit.text().strip()
+        if not text:
+            return
+        self.searchStatusLabel.setText("Searching…")
+        self._run_search_operation("search", text=text)
+
+    def _on_accept_match(self, item):
+        match = item.data(Qt.UserRole)
+        if not match:
+            return
+        self._run_search_operation("accept", match=match)
+        self.searchQueryEdit.clear()
+        self.searchResultsList.clear()
+
+    def _on_undo_match(self):
+        if not self._knowledge_search:
+            return
+        self._run_search_operation("undo")
+
+    def _on_reset_search(self):
+        self.searchResultsList.clear()
+        self.searchQueryEdit.clear()
+        self.searchExpressionLabel.setText("")
+        if not self._knowledge_search:
+            return
+        self._run_search_operation("reset")
+
+    def _on_use_as_observable(self):
+        if not self._knowledge_search:
+            return
+        expression = self._knowledge_search.getMatchedText()
+        if not expression:
+            iface.messageBar().pushWarning("k.lab Client", "No expression built yet.")
+            return
+        self.observableEdit.setPlainText(expression)
+        self.tabWidget.setCurrentWidget(self.observeTab)
+        iface.messageBar().pushSuccess("k.lab Client", f"Observable set to: {expression}")
+
+    def _run_search_operation(self, operation, text=None, match=None):
+        if self._search_worker and self._search_worker.isRunning():
+            return
+        self.searchButton.setEnabled(False)
+        self._search_worker = KlabSearchWorker(
+            credentials=self._get_credentials(),
+            knowledge_search=self._knowledge_search,
+            operation=operation,
+            text=text,
+            match=match,
+        )
+        self._search_worker.searchResult.connect(self._on_search_result)
+        self._search_worker.searchError.connect(self._on_search_error)
+        self._search_worker.finished.connect(self._search_worker.deleteLater)
+        self._search_worker.finished.connect(self._on_search_worker_done)
+        self._search_worker.start()
+
+    def _on_search_worker_done(self):
+        self._search_worker = None
+
+    def _on_search_result(self, response, search, klab):
+        self.searchButton.setEnabled(True)
+        self._knowledge_search = search
+        if klab:
+            self._search_klab = klab
+
+        if response is not None:
+            self.searchResultsList.clear()
+            for match in response.matches:
+                label = match.name or match.id
+                if match.matchType:
+                    label = f"{label}  ({match.matchType.value})"
+                item = QListWidgetItem(label)
+                item.setData(Qt.UserRole, match)
+                if match.description:
+                    item.setToolTip(match.description)
+                self.searchResultsList.addItem(item)
+            if response.errorMessage:
+                self.searchStatusLabel.setText(f"Error: {response.errorMessage}")
+            else:
+                self.searchStatusLabel.setText(f"{len(response.matches)} match(es)")
+
+        expression = self._knowledge_search.getMatchedText() if self._knowledge_search else ""
+        self.searchExpressionLabel.setText(expression)
+
+    def _on_search_error(self, message):
+        self.searchButton.setEnabled(True)
+        self.searchStatusLabel.setText(f"Error: {message}")
+        iface.messageBar().pushWarning("k.lab Client", message)
+
+    def _close_knowledge_search(self):
+        if self._knowledge_search:
+            try:
+                self._knowledge_search.close()
+            except Exception:
+                pass
+            self._knowledge_search = None
+        if self._search_klab:
+            try:
+                self._search_klab.close()
+            except Exception:
+                pass
+            self._search_klab = None
+
+    # ------------------------------------------------------------------ #
     # Cleanup                                                              #
     # ------------------------------------------------------------------ #
 
@@ -422,4 +585,5 @@ class KlabClientDialog(QDialog, Ui_Dialog):
             if not self._obs_worker.wait(2000):
                 self._obs_worker.terminate()
         self._set_running(False)
+        self._close_knowledge_search()
         super().closeEvent(event)

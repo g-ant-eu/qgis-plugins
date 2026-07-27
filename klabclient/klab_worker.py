@@ -24,7 +24,8 @@ class KlabInstallWorker(QThread):
         os.makedirs(deps_dir, exist_ok=True)
         try:
             result = subprocess.run(
-                [python, "-m", "pip", "install", "klab-client-py", "--target", deps_dir],
+                [python, "-m", "pip", "install", "--upgrade", "klab-client-py>=0.3.2",
+                 "--target", deps_dir],
                 capture_output=True,
                 text=True,
                 timeout=180,
@@ -240,6 +241,70 @@ class KlabObservationWorker(QThread):
                 except Exception:
                     pass
             _remove(tmp_cred)
+
+
+class KlabSearchWorker(QThread):
+    """Runs one incremental knowledge-search operation in the background.
+
+    Reuses an existing KnowledgeSearch session when one is passed in, or opens
+    a fresh Klab connection + session on first use (requires klab-client-py
+    >= 0.3.2, which introduced Klab.knowledgeSearch()). Always emits the
+    (possibly newly created) session back via searchResult so the caller can
+    keep it alive for the next operation.
+
+    Emits:
+        searchResult(response, search, klab) — response is a SearchResponse
+            for the "search" operation, None for "accept"/"undo"/"reset";
+            klab is the newly created Klab connection, or None if an
+            existing session was reused
+        searchError(str)                     — error description
+    """
+
+    searchResult = pyqtSignal(object, object, object)
+    searchError = pyqtSignal(str)
+
+    def __init__(self, credentials, knowledge_search, operation, text=None, match=None):
+        super().__init__()
+        self._credentials = credentials
+        self._knowledge_search = knowledge_search
+        self._operation = operation  # "search" | "accept" | "undo" | "reset"
+        self._text = text
+        self._match = match
+
+    def run(self):
+        tmp = None
+        klab = None
+        try:
+            from klab.klab import Klab  # noqa: PLC0415
+
+            search = self._knowledge_search
+            if search is None:
+                tmp = _write_credentials_file(self._credentials)
+                klab = Klab.create(credentialsFile=tmp)
+                if not klab or not klab.isOnline():
+                    self.searchError.emit("Could not connect to k.lab engine")
+                    return
+                search = klab.knowledgeSearch()
+
+            if self._operation == "search":
+                self.searchResult.emit(search.search(self._text), search, klab)
+            elif self._operation == "accept":
+                search.acceptMatch(self._match)
+                self.searchResult.emit(None, search, klab)
+            elif self._operation == "undo":
+                search.removeLastMatch()
+                self.searchResult.emit(None, search, klab)
+            elif self._operation == "reset":
+                search.reset()
+                self.searchResult.emit(None, search, klab)
+        except ImportError:
+            self.searchError.emit(
+                "klab-client-py >= 0.3.2 is required for knowledge search"
+            )
+        except Exception as exc:
+            self.searchError.emit(str(exc))
+        finally:
+            _remove(tmp)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
