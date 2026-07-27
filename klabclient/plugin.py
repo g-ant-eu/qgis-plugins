@@ -1,5 +1,5 @@
 from qgis.PyQt.QtWidgets import QDialog, QAction
-from qgis.PyQt.QtCore import QSettings, Qt
+from qgis.PyQt.QtCore import QSettings
 from qgis.core import (
     QgsProject,
     QgsRasterLayer,
@@ -49,7 +49,6 @@ class KlabClientDialog(QDialog, Ui_Dialog):
 
         self.setupUi(self)
         self.setWindowTitle("k.lab Client")
-        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
         self.aboutLogoLabel.setPixmap(IconKlabClient.pixmap(128, 128))
 
@@ -57,6 +56,7 @@ class KlabClientDialog(QDialog, Ui_Dialog):
         self._connect_signals()
         self._update_extent_ui()
         self._check_klab()
+        self._set_running(False)
 
     # ------------------------------------------------------------------ #
     # Dependency check + auto-install                                      #

@@ -5,7 +5,6 @@ import os
 from .rasterfromvectorfieldloader_dialog import Ui_Dialog
 from qgis.PyQt.QtCore import QSettings
 from qgis.PyQt.QtWidgets import QApplication
-from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QIcon
 from .ui import IconRasterLoader
 
@@ -16,8 +15,6 @@ class RasterLoaderPlugin(QDialog, Ui_Dialog):
         
         self.setupUi(self)
         self.setWindowTitle("Load Rasters from Vector Field")
-        # Make the dialog stay on top without blocking interaction with QGIS
-        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
         # Restore previous settings
         settings = QSettings()

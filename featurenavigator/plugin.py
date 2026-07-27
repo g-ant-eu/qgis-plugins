@@ -2,7 +2,6 @@ from qgis.PyQt.QtWidgets import QDialog, QAction
 from qgis.core import QgsProject, QgsMapLayerType
 from qgis.utils import iface
 from .feature_navigator_dialog import Ui_Dialog
-from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QIcon
 from .ui import IconfeatureNavigation
 from qgis.core import QgsMapLayerProxyModel
@@ -14,8 +13,6 @@ class FeatureNavigatorPlugin(QDialog, Ui_Dialog):
         
         self.setupUi(self)
         self.setWindowTitle("Navigate features of a vector layer")
-
-        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
         # Connect buttons to actions
         self.loadLayerButton.clicked.connect(self.load_layer)

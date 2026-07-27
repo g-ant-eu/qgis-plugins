@@ -1,7 +1,7 @@
 from qgis.PyQt.QtWidgets import QDialog, QAction
 from qgis.core import QgsProject, QgsRasterLayer, QgsCoordinateTransform, \
     QgsMapLayerType, QgsRectangle, QgsPointXY
-from qgis.PyQt.QtCore import QSettings, Qt, QTimer
+from qgis.PyQt.QtCore import QSettings, QTimer
 from PyQt5.QtGui import QColor
 from qgis.utils import iface
 from .geomorpheye_dialog import Ui_Dialog
@@ -48,7 +48,6 @@ class GeomorpheyePluginDialog(QDialog, Ui_Dialog):
 
         self.setupUi(self)
         self.setWindowTitle("GeomorphEye")
-        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
         settings = QSettings()
         viewFlow    = self.isTrue(settings.value("GeomorphEye/viewFlow", True))
