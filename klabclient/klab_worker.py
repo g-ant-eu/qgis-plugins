@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -214,7 +215,8 @@ class KlabObservationWorker(QThread):
                     self.log.emit(f"Vector export raised: {exc}")
                     geojson = None
                 if geojson:
-                    geojson = _ensure_feature_collection(geojson)
+                    crs_id = self._polygon_wkt.split(" ", 1)[0].strip()
+                    geojson = _ensure_feature_collection(geojson, crs_id)
                     gjf = tempfile.NamedTemporaryFile(mode="w", suffix=".geojson", delete=False)
                     gjf.write(geojson)
                     gjf.close()
@@ -285,18 +287,35 @@ def _find_python():
     return shutil.which("python3") or shutil.which("python") or "python3"
 
 
-def _ensure_feature_collection(geojson_str):
-    """Wrap a bare Feature array into a proper GeoJSON FeatureCollection."""
+def _ensure_feature_collection(geojson_str, crs_id=None):
+    """Wrap a bare Feature array into a FeatureCollection and tag its real CRS."""
     import json
     try:
         data = json.loads(geojson_str)
         if isinstance(data, list):
-            return json.dumps({"type": "FeatureCollection", "features": data})
-        if isinstance(data, dict) and data.get("type") == "Feature":
-            return json.dumps({"type": "FeatureCollection", "features": [data]})
+            data = {"type": "FeatureCollection", "features": data}
+        elif isinstance(data, dict) and data.get("type") == "Feature":
+            data = {"type": "FeatureCollection", "features": [data]}
+        elif not isinstance(data, dict):
+            return geojson_str
+        _tag_crs(data, crs_id)
+        return json.dumps(data)
     except Exception:
         pass
     return geojson_str  # already valid or unparseable — return as-is
+
+
+def _tag_crs(feature_collection, crs_id):
+    """Add a legacy GeoJSON "crs" member for crs_id, unless it's already WGS84."""
+    if not crs_id:
+        return
+    m = re.fullmatch(r"epsg:(\d+)", crs_id.strip(), re.IGNORECASE)
+    if not m or m.group(1) == "4326":
+        return
+    feature_collection["crs"] = {
+        "type": "name",
+        "properties": {"name": f"urn:ogc:def:crs:EPSG::{m.group(1)}"},
+    }
 
 
 def _refresh_sys_path(deps_dir):
