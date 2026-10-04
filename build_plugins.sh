@@ -5,7 +5,7 @@ set -e
 rm -rf ./releases
 
 # Define plugin folders
-PLUGINS=("featurenavigator" "rasterfromvectorfieldloader" "geomorpheye" "klabclient")
+PLUGINS=("featurenavigator" "rasterfromvectorfieldloader" "geomorpheye" "klabclient" "hortonmachine")
 
 # Create releases directory
 RELEASE_DIR="releases"
@@ -16,7 +16,7 @@ for plugin in "${PLUGINS[@]}"; do
     if [ -d "$plugin" ]; then
         zip_path="${RELEASE_DIR}/${plugin}.zip"
         echo "Creating $zip_path..."
-        zip -r "$zip_path" "$plugin"
+        zip -r "$zip_path" "$plugin" -x "*/__pycache__/*" "*.pyc"
     else
         echo "Directory $plugin does not exist!"
     fi

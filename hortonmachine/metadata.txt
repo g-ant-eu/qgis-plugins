@@ -1,0 +1,19 @@
+[general]
+name=HortonMachine
+qgisMinimumVersion=3.36
+qgisMaximumVersion=4.99
+supportsQt6=True
+description=The HortonMachine processing modules for hydrology, geomorphology and lidar, in the Processing Toolbox.
+version=0.1.0
+author=G-ANT
+email=andrea.antonello@gmail.com
+about=Adds the processing modules of the HortonMachine (https://github.com/TheHortonMachine/hortonmachine) to the Processing Toolbox: pitfilling, flow directions, drainage networks, basins, slope stability, lidar processing and more. The modules run in Java through the HortonMachine command line: the plugin downloads a HortonMachine release and, on Linux and macOS when needed, a Java runtime. Use Plugins > HortonMachine > HortonMachine setup to install it.
+tracker=https://github.com/g-ant-eu/qgis-plugins/issues
+repository=https://github.com/g-ant-eu/qgis-plugins
+homepage=https://github.com/TheHortonMachine/hortonmachine
+category=Analysis
+tags=hydrology,geomorphology,processing,lidar,dem,raster,watershed
+icon=icon.png
+experimental=True
+deprecated=False
+hasProcessingProvider=yes
