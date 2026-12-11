@@ -42,8 +42,8 @@ like this:
 
 ## HortonMachine
 
-A QGIS plugin that adds the processing modules of the [HortonMachine](https://github.com/TheHortonMachine/hortonmachine) to the Processing Toolbox: pitfilling, flow directions, drainage networks, basins, slope stability, lidar processing and more.
+A QGIS plugin that adds the processing modules of the [HortonMachine](https://hortonmachine.org) to the Processing Toolbox: pitfilling, flow directions, drainage networks, basins, slope stability, lidar processing and more.
 
 The modules run in Java through the HortonMachine command line (`hm-cli`), described by its `describe` command. The plugin downloads a HortonMachine release (Plugins > HortonMachine > HortonMachine setup) and, on Linux and macOS when no Java 17+ is available, a Java runtime. It needs QGIS 3.36 or newer and is ready for QGIS 4.
 
-See the [QGIS plugin page](https://github.com/TheHortonMachine/hortonmachine/blob/master/docs/manual/apps/qgis.md) of the HortonMachine manual.
+See the [QGIS plugin page](https://hortonmachine.readthedocs.io/en/latest/apps/qgis.html) of the HortonMachine manual.
